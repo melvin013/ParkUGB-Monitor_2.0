@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style id="css-app"></style>
+<style>
+  html, body {margin:0; padding:0; background:transparent; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--txt,#14213d)}
+  body {padding:2px 2px 12px; position:relative}
+  .grid-zonas {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px}
+  .grid-zonas .zona {margin-bottom:0}
+  .grid-zonas .zona.ancho {grid-column:1/-1}
+  @media (max-width:760px) {.grid-zonas {grid-template-columns:1fr}}
+  .slot[data-id] {cursor:pointer; user-select:none; -webkit-user-select:none; transition:transform .08s}
+  .slot[data-id]:hover {transform:translateY(-2px)}
+  .slot.sel {outline:3px solid #3b82f6; outline-offset:1px; box-shadow:0 0 0 5px rgba(59,130,246,.25)}
+  #barra {position:sticky; top:0; z-index:5; display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 10px; padding:8px 12px;
+    border-radius:12px; background:var(--card,#fff); border:1px solid var(--borde,#d6dce8); box-shadow:var(--sombra,0 6px 24px rgba(20,33,61,.08)); font-size:13px}
+  #barra .txt {flex:1 1 220px; color:var(--txt2,#5b6780)}
+  #barra .txt b {color:var(--txt,#14213d)}
+  .btn {border:1px solid var(--borde,#d6dce8); background:var(--card,#fff); color:var(--txt,#14213d); border-radius:10px; padding:6px 12px; font-size:13px; font-weight:700; cursor:pointer}
+  .btn:hover {background:var(--track,#e3e8f2)}
+  .btn.libre {border-color:#10c98a; color:#0a8f62} .btn.mantenimiento {border-color:#f5a60a; color:#b45309} .btn.reserva {border-color:#8b5cf6; color:#6d3ff0}
+  .btn.sec {color:var(--txt2,#5b6780)}
+  .btn.prim {background:#1f2fd1; color:#fff; border-color:#1f2fd1}
+  #menu, #modal {position:absolute; z-index:20; display:none; background:var(--card,#fff); color:var(--txt,#14213d); border:1px solid var(--borde,#d6dce8);
+    border-radius:14px; box-shadow:0 12px 34px rgba(20,33,61,.28)}
+  #menu {min-width:190px; padding:6px}
+  #menu .tit {padding:6px 10px 8px; font-size:12px; color:var(--txt2,#5b6780); border-bottom:1px solid var(--borde,#d6dce8); margin-bottom:4px; max-width:260px}
+  #menu button {display:flex; align-items:center; gap:10px; width:100%; text-align:left; border:0; background:transparent; color:inherit; font-size:14px; font-weight:600; padding:9px 12px; border-radius:9px; cursor:pointer}
+  #menu button:hover {background:var(--track,#e3e8f2)}
+  #menu i {width:12px; height:12px; border-radius:50%; flex:none}
+  #modal {width:min(340px,92vw); padding:14px}
+  #modal h4 {margin:0 0 4px; font-size:16px} #modal p {margin:0 0 10px; font-size:12.5px; color:var(--txt2,#5b6780)}
+  #modal label {display:block; font-size:12px; font-weight:700; margin:8px 0 3px}
+  #modal input {width:100%; box-sizing:border-box; padding:9px 10px; border-radius:9px; border:1px solid var(--borde,#d6dce8); background:var(--bg,#f3f6fb); color:var(--txt,#14213d); font-size:14px}
+  #modal .fila {display:flex; gap:8px; margin-top:12px; justify-content:flex-end}
+  #modal .err {color:#f2406a; font-size:12.5px; margin-top:6px; min-height:1em}
+</style></head>
+<body>
+<div id="barra"><span class="txt" id="txt"></span><span id="acciones" style="display:flex;gap:8px;flex-wrap:wrap"></span></div>
+<div id="zonas"></div>
+<div id="menu" role="menu"></div>
+<div id="modal" role="dialog" aria-label="Nueva reserva">
+  <h4>Nueva reserva</h4><p id="modal-sub"></p>
+  <label for="m-nombre">Nombre de la reserva</label>
+  <input id="m-nombre" type="text" maxlength="80" placeholder="Visita del Ministerio de Educación">
+  <label for="m-fecha">Día</label>
+  <input id="m-fecha" type="date">
+  <div class="err" id="m-err"></div>
+  <div class="fila"><button class="btn sec" id="m-cancelar" type="button">Cancelar</button><button class="btn prim" id="m-guardar" type="button">Guardar reserva</button></div>
+</div>
+<script>
+(function () {
+  var COLOR = {libre: "#10c98a", mantenimiento: "#f5a60a", reserva: "#8b5cf6"};
+  var args = {acciones: [], html: "", css: ""}, seleccion = [], ultimoHtml = null, ultimoCss = null, nonce = 0, pendiente = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function enviar(tipo, datos) {
+    window.parent.postMessage(Object.assign({isStreamlitMessage: true, type: tipo}, datos || {}), "*");
+  }
+  function altura() { enviar("streamlit:setFrameHeight", {height: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) + 4}); }
+  function codigo(id) { return id.charAt(0) + "-" + id.slice(1); }
+  function existe(id) { return !!document.querySelector('.slot[data-id="' + id + '"]'); }
+
+  function pintarSeleccion() {
+    document.querySelectorAll(".slot.sel").forEach(function (n) { n.classList.remove("sel"); });
+    seleccion = seleccion.filter(existe);
+    seleccion.forEach(function (id) { var n = document.querySelector('.slot[data-id="' + id + '"]'); if (n) n.classList.add("sel"); });
+    var txt = $("txt"), cont = $("acciones");
+    cont.innerHTML = "";
+    if (!seleccion.length) {
+      txt.innerHTML = "Toque un cuadro para <b>seleccionarlo</b> (puede elegir varios) y use el <b>clic derecho</b> para ver las opciones.";
+      return;
+    }
+    var lista = seleccion.slice(0, 6).map(codigo).join(", ") + (seleccion.length > 6 ? "…" : "");
+    txt.innerHTML = "<b>" + seleccion.length + " espacio" + (seleccion.length > 1 ? "s" : "") + " seleccionado" + (seleccion.length > 1 ? "s" : "") + ":</b> " + lista;
+    args.acciones.forEach(function (a) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "btn " + a.id; b.textContent = a.etiqueta;
+      b.addEventListener("click", function (ev) { elegir(a.id, ev.clientX, ev.clientY); });
+      cont.appendChild(b);
+    });
+    var q = document.createElement("button");
+    q.type = "button"; q.className = "btn sec"; q.textContent = "Quitar selección";
+    q.addEventListener("click", function () { seleccion = []; pintarSeleccion(); altura(); });
+    cont.appendChild(q);
+  }
+
+  function cerrarMenu() { $("menu").style.display = "none"; }
+  function cerrarModal() { $("modal").style.display = "none"; pendiente = null; }
+
+  function ubicar(caja, x, y) {
+    caja.style.display = "block";
+    var w = caja.offsetWidth, h = caja.offsetHeight, ancho = document.documentElement.clientWidth, alto = document.documentElement.scrollHeight;
+    caja.style.left = Math.max(4, Math.min(x + window.scrollX, ancho - w - 8)) + "px";
+    caja.style.top = Math.max(4, Math.min(y + window.scrollY, Math.max(alto - h - 8, 4))) + "px";
+  }
+
+  function abrirMenu(x, y) {
+    if (!args.acciones.length) return;
+    var m = $("menu");
+    m.innerHTML = "";
+    var t = document.createElement("div");
+    t.className = "tit";
+    t.textContent = seleccion.length === 1 ? "Espacio " + codigo(seleccion[0]) : seleccion.length + " espacios seleccionados";
+    m.appendChild(t);
+    args.acciones.forEach(function (a) {
+      var b = document.createElement("button");
+      b.type = "button"; b.setAttribute("role", "menuitem");
+      b.innerHTML = '<i style="background:' + (COLOR[a.id] || "#3b82f6") + '"></i>';
+      b.appendChild(document.createTextNode(a.etiqueta));
+      b.addEventListener("click", function (ev) { ev.stopPropagation(); var r = m.getBoundingClientRect(); cerrarMenu(); elegir(a.id, r.left, r.top); });
+      m.appendChild(b);
+    });
+    ubicar(m, x, y);
+  }
+
+  function elegir(accion, x, y) {
+    if (!seleccion.length) return;
+    if (accion === "reserva") {
+      pendiente = {accion: accion, ids: seleccion.slice()};
+      $("modal-sub").textContent = seleccion.length === 1 ? "Espacio " + codigo(seleccion[0]) : seleccion.length + " espacios: " + seleccion.slice(0, 5).map(codigo).join(", ") + (seleccion.length > 5 ? "…" : "");
+      var hoy = new Date(), mes = ("0" + (hoy.getMonth() + 1)).slice(-2), dia = ("0" + hoy.getDate()).slice(-2);
+      var iso = hoy.getFullYear() + "-" + mes + "-" + dia;
+      $("m-fecha").min = iso; $("m-fecha").value = iso; $("m-nombre").value = ""; $("m-err").textContent = "";
+      ubicar($("modal"), x - 40, y - 10);
+      $("m-nombre").focus();
+      altura();
+      return;
+    }
+    nonce += 1;
+    enviar("streamlit:setComponentValue", {dataType: "json", value: {accion: accion, ids: seleccion.slice(), nonce: Date.now() + "-" + nonce}});
+    seleccion = [];
+    pintarSeleccion();
+  }
+
+  $("m-cancelar").addEventListener("click", cerrarModal);
+  $("m-guardar").addEventListener("click", function () {
+    var nombre = $("m-nombre").value.trim(), fecha = $("m-fecha").value;
+    if (nombre.length < 3) { $("m-err").textContent = "Escriba el nombre de la reserva."; return; }
+    if (!fecha) { $("m-err").textContent = "Elija el día."; return; }
+    nonce += 1;
+    enviar("streamlit:setComponentValue", {dataType: "json", value: {accion: "reserva", ids: pendiente.ids, nombre: nombre, fecha: fecha, nonce: Date.now() + "-" + nonce}});
+    cerrarModal(); seleccion = []; pintarSeleccion();
+  });
+
+  document.addEventListener("click", function (ev) {
+    var slot = ev.target.closest && ev.target.closest(".slot[data-id]");
+    if (!ev.target.closest("#menu")) cerrarMenu();
+    if (!slot || !args.acciones.length) return;
+    var id = slot.getAttribute("data-id"), i = seleccion.indexOf(id);
+    if (i >= 0) seleccion.splice(i, 1); else seleccion.push(id);
+    pintarSeleccion(); altura();
+  });
+  document.addEventListener("contextmenu", function (ev) {
+    var slot = ev.target.closest && ev.target.closest(".slot[data-id]");
+    if (!slot || !args.acciones.length) return;
+    ev.preventDefault();
+    var id = slot.getAttribute("data-id");
+    if (seleccion.indexOf(id) < 0) seleccion = [id];
+    pintarSeleccion();
+    abrirMenu(ev.clientX, ev.clientY);
+  });
+  // en pantallas táctiles: mantener presionado un cuadro abre el mismo menú
+  var largo = null;
+  document.addEventListener("touchstart", function (ev) {
+    var slot = ev.target.closest && ev.target.closest(".slot[data-id]");
+    if (!slot || !args.acciones.length) return;
+    var t = ev.touches[0];
+    largo = setTimeout(function () {
+      var id = slot.getAttribute("data-id");
+      if (seleccion.indexOf(id) < 0) seleccion = [id];
+      pintarSeleccion(); abrirMenu(t.clientX, t.clientY);
+    }, 550);
+  }, {passive: true});
+  ["touchend", "touchmove", "touchcancel"].forEach(function (n) { document.addEventListener(n, function () { clearTimeout(largo); }, {passive: true}); });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { cerrarMenu(); cerrarModal(); } });
+
+  function dibujar(nuevo) {
+    args = Object.assign({acciones: [], html: "", css: ""}, nuevo || {});
+    if (args.css !== ultimoCss) { $("css-app").textContent = args.css; ultimoCss = args.css; }
+    var hayAcciones = args.acciones.length > 0;
+    $("barra").style.display = hayAcciones ? "flex" : "none";
+    if (args.html !== ultimoHtml) { $("zonas").innerHTML = args.html; ultimoHtml = args.html; }
+    pintarSeleccion();
+    altura();
+  }
+
+  window.addEventListener("message", function (ev) {
+    if (ev.data && ev.data.type === "streamlit:render") dibujar(ev.data.args);
+  });
+  window.__dibujar = dibujar;           // para pruebas
+  enviar("streamlit:componentReady", {apiVersion: 1});
+  altura();
+})();
+</script></body></html>

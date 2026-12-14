@@ -1,0 +1,9 @@
+Guarde aquí sus capturas de pantalla como 01.png, 02.png ... 12.png (el orden está en tools/generar_informe.py) y ejecute:
+python3 tools/generar_informe.py
+El informe se crea en docs/.
+
+MANUAL DE USUARIO (PDF)
+Guarde aquí las capturas del manual como manual_01.png ... manual_14.png. Qué debe mostrar cada una está en FIGURAS,
+dentro de tools/generar_manual_pdf.py. Luego ejecute:
+python3 tools/generar_manual_pdf.py
+El PDF se crea en docs/Manual_Usuario_ParkUGB_Monitor_2.0.pdf (las capturas que falten salen como recuadro vacío).
